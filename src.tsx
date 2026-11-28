@@ -79,6 +79,24 @@ function Orbit(){
   </div>;
 }
 
+function SiteEffects(){
+  const reduced=useReducedMotion();
+  useEffect(()=>{
+    const root=document.documentElement;
+    let frame=0;
+    const update=()=>{root.style.setProperty('--page-progress',String(window.scrollY/Math.max(1,root.scrollHeight-window.innerHeight)));document.querySelector('.top')?.classList.toggle('is-scrolled',window.scrollY>35);frame=0;};
+    const scroll=()=>{if(!frame)frame=requestAnimationFrame(update);};
+    window.addEventListener('scroll',scroll,{passive:true});window.addEventListener('resize',scroll);update();
+    const cards=Array.from(document.querySelectorAll<HTMLElement>('.service-grid>a,.product,.feature-grid article,.maintenance-list>div,.about-photo,.form'));
+    const observer=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add('is-visible');observer.unobserve(entry.target);}}),{threshold:.12});
+    if(!reduced)cards.forEach((card,i)=>{card.classList.add('scroll-reveal');card.style.setProperty('--reveal-delay',`${i%4*65}ms`);observer.observe(card);});
+    const point=(e:PointerEvent)=>{if(e.pointerType!=='mouse'||reduced)return;const card=(e.target as Element).closest<HTMLElement>('.feature-grid article,.service-grid>a,.product');if(!card)return;const r=card.getBoundingClientRect();card.style.setProperty('--pointer-x',`${e.clientX-r.left}px`);card.style.setProperty('--pointer-y',`${e.clientY-r.top}px`);};
+    document.addEventListener('pointermove',point,{passive:true});
+    return ()=>{window.removeEventListener('scroll',scroll);window.removeEventListener('resize',scroll);document.removeEventListener('pointermove',point);cancelAnimationFrame(frame);observer.disconnect();cards.forEach(c=>c.classList.remove('scroll-reveal'));};
+  },[reduced]);
+  return <div className="reading-progress" aria-hidden="true"/>;
+}
+
 export function App(){
   const [menu,setMenu]=useState(false);
   const [category,setCategory]=useState('Todas');
@@ -101,6 +119,7 @@ export function App(){
     return ()=>window.removeEventListener('keydown',close);
   },[menu]);
   return <>
+    <SiteEffects/>
     <a className="skip" href="#conteudo">Pular para o conteúdo</a>
     <header className="top"><div className="wrap top-in"><Brand/><nav className="desktop-nav" aria-label="Navegação principal">{nav.slice(1,6).map(([id,label])=><a key={id} href={'#'+id}>{label}</a>)}</nav><div className="top-actions"><a className="btn small" href="#contato">Fale com a Router <ArrowUpRight size={15}/></a><button ref={menuButton} className="menu-toggle" aria-controls="site-menu" aria-expanded={menu} aria-label={menu?'Fechar menu':'Abrir menu'} onClick={()=>setMenu(!menu)}>{menu?<X size={22}/>:<Menu size={22}/>}</button></div></div>
     {menu&&<nav id="site-menu" className="mobile-nav" aria-label="Menu do site">{nav.map(([id,label])=><a key={id} href={'#'+id} onClick={()=>setMenu(false)}>{label}<ChevronRight size={16}/></a>)}</nav>}</header>
@@ -111,7 +130,7 @@ export function App(){
           <div className="hero-copy">
             <p className="hero-kicker"><span className="live-dot"/> PEDERNEIRAS, SP <span className="divider"/> DESDE 2007</p>
             <h1>Tecnologia para<br/><span className="gradient-text">o varejo.</span></h1>
-            <p className="hero-description">Equipamentos, sistemas de gestão e suporte técnico para manter o seu negócio funcionando.</p>
+            <p className="hero-description">Equipamentos, sistemas de gestão, servidores e redes. Tecnologia com suporte próximo para o pequeno varejo funcionar melhor.</p>
             <div className="actions">
               <a className="btn" href="#contato">Converse com a Router <ArrowUpRight size={17}/></a>
               <a className="btn ghost" href="#servicos">Conheça as soluções <ArrowDown size={16}/></a>
@@ -129,12 +148,12 @@ export function App(){
           <Reveal>
             <p className="eyebrow">Quem somos</p>
             <h2>Seu negócio tem<br/>com quem contar.</h2>
-            <p className="lede">Desde 2007, a Router ajuda o pequeno varejo a escolher equipamentos, implantar sistemas e resolver problemas de informática no dia a dia.</p>
+            <p className="lede">Desde 2007, a Router ajuda o pequeno varejo a escolher equipamentos, implantar sistemas e servidores, estruturar redes e resolver problemas de informática no dia a dia.</p>
             <p>Trabalhamos com transparência e honestidade, da primeira orientação ao suporte técnico. Quando surgem dúvidas fiscais sobre o sistema, trabalhamos em parceria com o escritório de contabilidade do cliente.</p>
           </Reveal>
           <figure className="about-photo">
-            <img src="./router-varejo-editorial.png" alt="Terminal de venda e impressora em um balcão de comércio" loading="lazy"/>
-            <figcaption>Imagem ilustrativa</figcaption>
+            <img src="./router-fachada.webp" alt="Fachada da Router Informática em Pederneiras, com loja e atendimento presencial" loading="lazy"/>
+            <figcaption>Router Informática · Pederneiras, SP</figcaption>
           </figure>
         </div>
       </section>
@@ -149,8 +168,20 @@ export function App(){
       {!items.length&&<div className="empty"><p>Nenhuma linha de produtos encontrada.</p><button onClick={()=>{setCategory('Todas');setQuery('');}}>Limpar filtros</button></div>}
       </div></section>
       <section className="section automation scene" id="automacao"><Film index={3}/><div className="wrap"><Reveal className="split-title"><div><p className="eyebrow">Automação comercial</p><h2>Sistemas para<br/>vender e gerir.</h2></div><p>Da implantação ao treinamento, ajudamos sua equipe a usar o sistema que faz sentido para sua operação.</p></Reveal><div className="feature-grid">
-      {[['Gestão comercial','Produtos, estoque e rotinas de venda.',Monitor],['Frente de caixa','Equipamentos e sistemas para o atendimento.',ScanLine],['Operação food','Sistemas para pedidos e rotinas de alimentação.',ShoppingBag],['Documentos fiscais','Apoio na configuração e no uso, em parceria com a contabilidade.',Printer]].map(([title,copy,Icon])=>{const Feature=Icon as typeof Monitor;return <article key={String(title)}><Feature size={23}/><h3>{String(title)}</h3><p>{String(copy)}</p></article>;})}</div><a className="btn" href="#contato" onClick={()=>request('Automação comercial')}>Conversar sobre automação <ArrowUpRight size={16}/></a></div></section>
-      <section className="section maintenance" id="manutencao"><div className="wrap maintenance-grid"><Reveal><p className="eyebrow">Manutenção</p><h2>Seu equipamento<br/>de volta à rotina.</h2><p className="lede">Conte o que está acontecendo com seu equipamento. A Router orienta sobre o diagnóstico e os próximos passos.</p><a className="btn" href="#contato" onClick={()=>request('Manutenção')}>Solicitar atendimento <ArrowUpRight size={17}/></a></Reveal><div className="maintenance-list">{[['PCs e notebooks','Diagnóstico, manutenção e atualização de hardware.',Laptop],['Games','Avaliação de problemas em equipamentos de jogos.',Cpu],['Redes e instalações','Instalação e configuração de equipamentos e redes.',Wifi]].map(([title,copy,Icon])=>{const Device=Icon as typeof Laptop;return <div key={String(title)}><Device size={25}/><div><h3>{String(title)}</h3><p>{String(copy)}</p></div></div>;})}</div></div></section>
+      {[
+        ['Vendas e frente de caixa','Organize o atendimento no balcão, os pedidos e o registro das vendas, com movimentação de estoque e caixa.',ScanLine],
+        ['Estoque e compras','Acompanhe produtos, entradas e saídas e organize as compras para a reposição de mercadorias.',ShoppingBag],
+        ['Gestão financeira','Controle contas a pagar e receber e acompanhe as informações financeiras da operação.',Monitor],
+        ['Documentos fiscais','Emissão de NF-e e NFC-e, com apoio na configuração e alinhamento com a contabilidade.',Printer],
+        ['Mesas, comandas e delivery','Recursos para organizar consumo, pedidos, atendimento e entregas em negócios de alimentação.',Clipboard],
+        ['Ordens de serviço e agenda','Organize orçamentos, atendimentos, equipes e o histórico dos serviços prestados.',Wrench],
+        ['Clientes e relacionamento','Mantenha cadastros e históricos e consulte opções de promoções, fidelidade e comunicação com clientes.',Phone],
+        ['Relatórios e indicadores','Acompanhe vendas, estoque e resultados para entender a rotina e apoiar suas decisões.',Cpu],
+      ].map(([title,copy,Icon])=>{const Feature=Icon as typeof Monitor;return <article key={String(title)}><Feature size={23}/><h3>{String(title)}</h3><p>{String(copy)}</p></article>;})}</div>
+      <p className="systems-note">A Router ajuda a escolher, implantar e usar a solução adequada ao seu negócio. Os recursos e integrações variam conforme o sistema e os módulos contratados.</p>
+      <div className="system-segments"><span>Varejo</span><span>Alimentação</span><span>Prestação de serviços</span></div>
+      <a className="btn" href="#contato" onClick={()=>request('Automação comercial')}>Conversar sobre automação <ArrowUpRight size={16}/></a></div></section>
+      <section className="section maintenance" id="manutencao"><div className="wrap maintenance-grid"><Reveal><p className="eyebrow">Manutenção</p><h2>Seu equipamento<br/>de volta à rotina.</h2><p className="lede">Conte o que está acontecendo com seu equipamento. A Router orienta sobre o diagnóstico e os próximos passos.</p><a className="btn" href="#contato" onClick={()=>request('Manutenção')}>Solicitar atendimento <ArrowUpRight size={17}/></a></Reveal><div className="maintenance-list">{[['PCs e notebooks','Diagnóstico, manutenção e atualização de hardware.',Laptop],['Games','Avaliação de problemas em equipamentos de jogos.',Cpu],['Servidores e redes','Implantação e configuração de servidores, equipamentos e redes para sua empresa.',Wifi]].map(([title,copy,Icon])=>{const Device=Icon as typeof Laptop;return <div key={String(title)}><Device size={25}/><div><h3>{String(title)}</h3><p>{String(copy)}</p></div></div>;})}</div></div></section>
       <section className="section contact-zone scene" id="contato"><Film index={4}/><div className="wrap contact-grid"><div><p className="eyebrow">Contato</p><h2>Como podemos<br/>ajudar?</h2><p className="lede">Conte o que o seu negócio precisa e fale com a equipe da Router.</p><a className="contact-link" href={tel}><Phone size={17}/>{contato.telefoneExibicao}<ArrowUpRight size={16}/></a>
       <div id="localizacao" className="location"><p className="eyebrow">Localização</p><h3><MapPin size={19}/> {contato.cidade}</h3>{contato.endereco?<p>{contato.endereco}</p>:<p>Confirme o endereço de atendimento com a equipe antes da visita.</p>}<a href={mapUrl} target="_blank" rel="noopener noreferrer">Buscar no Google Maps <ArrowUpRight size={15}/></a></div></div>
       <form className="form" onSubmit={e=>{e.preventDefault();const message='Olá, Router! Meu nome é '+name.trim()+'. Preciso de ajuda com '+subject.toLowerCase()+'.\n\n'+detail.trim();setPrepared(message);setCopied(false);}}>
@@ -162,7 +193,7 @@ export function App(){
         {prepared&&<div className="prepared" aria-live="polite"><p>Sua mensagem está pronta.</p><textarea aria-label="Mensagem preparada" readOnly rows={4} value={prepared}/>{contato.whatsapp?<a className="btn" href={wa(prepared)} target="_blank" rel="noopener noreferrer">Abrir WhatsApp <ArrowUpRight size={16}/></a>:<button type="button" className="btn ghost" onClick={async()=>{try{await navigator.clipboard.writeText(prepared);setCopied(true);}catch{setCopied(false);}}}>{copied?<Check size={16}/>:<Clipboard size={16}/>} {copied?'Mensagem copiada':'Copiar mensagem'}</button>}</div>}
       </form></div></section>
     </main>
-    <footer><div className="wrap footer"><Brand/><span>Router Consultoria & Informática · Desde 2007</span><a href="#home">Voltar ao topo ↑</a></div></footer>
+    <footer className="router-footer"><div className="wrap footer"><Brand/><p>Desde 2007, tecnologia e atendimento<br/>para o seu negócio seguir em frente.</p><a className="footer-top" href="#home">Voltar ao topo <ArrowUpRight size={16}/></a></div><div className="wrap footer-credits"><p>Router Consultoria & Informática © 2026 - Todos os direitos reservados.</p><p className="credit-line">Desenvolvido com <svg className="credit-heart" viewBox="0 0 24 24" role="img" aria-label="amor"><path fill="currentColor" d="M12 21S3 15.3 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.3-9 12-9 12Z"/></svg> por: <a href="https://www.nyltech.com.br" target="_blank" rel="noopener noreferrer">Nyltech Dev.</a></p><small>Especialistas em criação de sites e tráfego pago. :)</small></div></footer>
   </>;
 }
 
