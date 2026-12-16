@@ -15,7 +15,7 @@ const videos = [
 const nav = [['home','Home'],['quem-somos','Quem somos'],['vendas','Vendas'],['automacao','Automação comercial'],['manutencao','Manutenção'],['localizacao','Localização'],['contato','Contato']];
 const icons = { computer:Laptop, keyboard:Keyboard, scan:ScanLine, wifi:Wifi, printer:Printer, chip:Cpu };
 const tel = 'tel:+55' + contato.telefone;
-const mapUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(contato.endereco ? contato.endereco + ', ' + contato.cidade : 'Router Consultoria e Informática, ' + contato.cidade);
+const mapUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(contato.endereco ? contato.endereco + ', ' + contato.cidade + ', CEP ' + contato.cep + ', Brasil' : 'Router Consultoria e Informática, ' + contato.cidade);
 const wa = (message: string) => 'https://wa.me/' + contato.whatsapp + '?text=' + encodeURIComponent(message);
 const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -202,3 +202,4 @@ if (typeof document !== 'undefined') {
   if (root.hasChildNodes()) hydrateRoot(root, <App/>);
   else createRoot(root).render(<App/>);
 }
+
