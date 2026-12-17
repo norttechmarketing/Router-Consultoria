@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronRight, Clipboard, Cpu, Keyboard, Laptop, MapPin, Menu, Monitor, Network, Phone, Printer, ScanLine, Search, ShoppingBag, Wifi, Wrench, X } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronRight, Clipboard, Cpu, Keyboard, Laptop, MapPin, Menu, Monitor, Network, Phone, Printer, ScanLine, Search, ShoppingCart, Plus, Minus, Trash2, ShoppingBag, Wifi, Wrench, X } from 'lucide-react';
 import catalogo from './catalogo.json';
 import contato from './contato.json';
 
@@ -106,6 +106,30 @@ export function App(){
   const [name,setName]=useState('');
   const [copied,setCopied]=useState(false);
   const [prepared,setPrepared]=useState('');
+  const [cart,setCart]=useState<Record<string,number>>({});
+  const [cartReady,setCartReady]=useState(false);
+  const [cartNote,setCartNote]=useState('');
+  const [cartNotice,setCartNotice]=useState('');
+  useEffect(()=>{
+    try {
+      const saved=JSON.parse(localStorage.getItem('router-cart-v1')||'{}');
+      if(saved && typeof saved==='object' && !Array.isArray(saved)) {
+        setCart(Object.fromEntries(catalogo.filter(item=>Number.isInteger(saved[item.nome])&&saved[item.nome]>0).map(item=>[item.nome,Math.min(999,saved[item.nome])])));
+      }
+    } catch { /* O catálogo continua disponível se o armazenamento estiver bloqueado. */ }
+    setCartReady(true);
+  },[]);
+  useEffect(()=>{if(cartReady)try{localStorage.setItem('router-cart-v1',JSON.stringify(cart));}catch{}},[cart,cartReady]);
+  const cartItems=catalogo.filter(item=>cart[item.nome]>0);
+  const cartCount=cartItems.reduce((total,item)=>total+cart[item.nome],0);
+  function quantity(product:string,amount:number){
+    setCart(current=>{const next={...current};if(amount<=0)delete next[product];else next[product]=Math.min(999,amount);return next;});
+  }
+  function addProduct(product:string){
+    setCart(current=>({...current,[product]:Math.min(999,(current[product]||0)+1)}));
+    setCartNotice(product+' adicionado ao carrinho.');
+  }
+  const cartMessage='Olá, estava no site da Router e adicionei esses produtos no carrinho:\n\n'+cartItems.map(item=>'- '+cart[item.nome]+' x '+item.nome).join('\n')+(cartNote.trim()?'\n\nObservações: '+cartNote.trim():'')+'\n\nGostaria de consultar modelos, valores e disponibilidade.';
   const menuButton=useRef<HTMLButtonElement>(null);
   const categories=['Todas',...new Set(catalogo.map(item=>item.categoria))];
   const items=catalogo.filter(item=>(category==='Todas'||item.categoria===category)&&normalize(item.nome+' '+item.descricao+' '+item.categoria).includes(normalize(query.trim())));
@@ -121,7 +145,7 @@ export function App(){
   return <>
     <SiteEffects/>
     <a className="skip" href="#conteudo">Pular para o conteúdo</a>
-    <header className="top"><div className="wrap top-in"><Brand/><nav className="desktop-nav" aria-label="Navegação principal">{nav.slice(1,6).map(([id,label])=><a key={id} href={'#'+id}>{label}</a>)}</nav><div className="top-actions"><a className="btn small" href="#contato">Fale com a Router <ArrowUpRight size={15}/></a><button ref={menuButton} className="menu-toggle" aria-controls="site-menu" aria-expanded={menu} aria-label={menu?'Fechar menu':'Abrir menu'} onClick={()=>setMenu(!menu)}>{menu?<X size={22}/>:<Menu size={22}/>}</button></div></div>
+    <header className="top"><div className="wrap top-in"><Brand/><nav className="desktop-nav" aria-label="Navegação principal">{nav.slice(1,6).map(([id,label])=><a key={id} href={'#'+id}>{label}</a>)}</nav><div className="top-actions"><a className="cart-shortcut" href="#carrinho" aria-label={`Ver carrinho, ${cartCount} itens`}><ShoppingCart size={20}/><span>{cartCount}</span></a><a className="btn small" href="#contato">Fale com a Router <ArrowUpRight size={15}/></a><button ref={menuButton} className="menu-toggle" aria-controls="site-menu" aria-expanded={menu} aria-label={menu?'Fechar menu':'Abrir menu'} onClick={()=>setMenu(!menu)}>{menu?<X size={22}/>:<Menu size={22}/>}</button></div></div>
     {menu&&<nav id="site-menu" className="mobile-nav" aria-label="Menu do site">{nav.map(([id,label])=><a key={id} href={'#'+id} onClick={()=>setMenu(false)}>{label}<ChevronRight size={16}/></a>)}</nav>}</header>
     <main id="conteudo">
       <section id="home" className="hero hero-refined">
@@ -162,11 +186,18 @@ export function App(){
         <a href="#automacao"><Network/><h3>Automação comercial</h3><p>Gestão, frente de caixa, food e emissão de documentos fiscais.</p><span>Conhecer sistemas <ArrowUpRight size={16}/></span></a>
         <a href="#manutencao"><Wrench/><h3>Manutenção</h3><p>Diagnóstico e suporte para PCs, notebooks, games e redes.</p><span>Conhecer o suporte <ArrowUpRight size={16}/></span></a>
       </div></div></section>
-      <section className="section catalog" id="vendas"><div className="wrap"><Reveal className="split-title"><div><p className="eyebrow">Vendas</p><h2>Equipe o seu negócio.</h2></div><p>Explore as linhas de produtos e consulte a Router sobre modelos, valores e disponibilidade.</p></Reveal>
+      <section className="section catalog" id="vendas"><div className="wrap"><Reveal className="split-title"><div><p className="eyebrow">Vendas</p><h2>Equipe o seu negócio.</h2></div><p>Escolha os itens, adicione ao carrinho e envie sua lista pelo WhatsApp. A Router confirma modelos, valores e disponibilidade com você.</p></Reveal>
       <div className="catalog-tools"><div className="filters" role="group" aria-label="Categorias">{categories.map(item=><button key={item} aria-pressed={item===category} onClick={()=>setCategory(item)}>{item}</button>)}</div><label className="search"><Search size={17}/><input aria-label="Buscar no catálogo" placeholder="Buscar no catálogo" value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
-      <div className="product-grid">{items.map(item=>{const Icon=icons[item.icone as keyof typeof icons];return <article className="product" key={item.nome}><div className="product-art"><Icon size={60} strokeWidth={1.15}/></div><div className="product-copy"><p className="eyebrow">{item.categoria}</p><h3>{item.nome}</h3><p>{item.descricao}</p><a href="#contato" onClick={()=>request('Vendas','Gostaria de consultar opções de '+item.nome.toLowerCase()+'.')}>Pedir orçamento <ArrowUpRight size={16}/></a></div></article>;})}</div>
+      <div className="product-grid">{items.map(item=>{const Icon=icons[item.icone as keyof typeof icons];return <article className="product" key={item.nome}><div className="product-art"><Icon size={60} strokeWidth={1.15}/></div><div className="product-copy"><p className="eyebrow">{item.categoria}</p><h3>{item.nome}</h3><p>{item.descricao}</p><button className="add-to-cart" onClick={()=>addProduct(item.nome)}><Plus size={16}/> Adicionar ao carrinho{cart[item.nome]>0&&<span>({cart[item.nome]})</span>}</button></div></article>;})}</div>
       {!items.length&&<div className="empty"><p>Nenhuma linha de produtos encontrada.</p><button onClick={()=>{setCategory('Todas');setQuery('');}}>Limpar filtros</button></div>}
-      </div></section>
+      <section id="carrinho" className="quote-cart" aria-labelledby="cart-title">
+        <div className="cart-heading"><div><p className="eyebrow">SUA LISTA DE INTERESSE</p><h3 id="cart-title"><ShoppingCart size={24}/> Seu carrinho <span>({cartCount})</span></h3></div>{cartCount>0&&<button className="clear-cart" onClick={()=>{setCart({});setCartNotice('Carrinho esvaziado.');}}>Esvaziar carrinho</button>}</div>
+        {cartItems.length===0?<p className="cart-empty">Seu carrinho está vazio. Adicione os itens do catálogo para solicitar um orçamento.</p>:<>
+        <ul className="cart-list">{cartItems.map(item=><li key={item.nome}><div><strong>{item.nome}</strong><small>{item.categoria}</small></div><div className="cart-controls"><button aria-label={'Diminuir quantidade de '+item.nome} onClick={()=>quantity(item.nome,cart[item.nome]-1)}><Minus size={16}/></button><label><span className="sr-only">{'Quantidade de '+item.nome}</span><input type="number" min="1" max="999" value={cart[item.nome]} onChange={e=>{const value=Number(e.target.value);if(Number.isInteger(value)&&value>=1)quantity(item.nome,value);}}/></label><button aria-label={'Aumentar quantidade de '+item.nome} disabled={cart[item.nome]>=999} onClick={()=>quantity(item.nome,cart[item.nome]+1)}><Plus size={16}/></button><button className="cart-remove" aria-label={'Remover '+item.nome} onClick={()=>quantity(item.nome,0)}><Trash2 size={18}/></button></div></li>)}</ul>
+        <label className="cart-note">Observações (opcional)<textarea rows={3} maxLength={1000} value={cartNote} onChange={e=>setCartNote(e.target.value)} placeholder="Informe modelos, especificações ou outras necessidades."/></label>
+        <div className="cart-checkout"><p>Sem pagamento pelo site. Valores e disponibilidade serão confirmados pela equipe no WhatsApp.</p><a className="btn" href={wa(cartMessage)} target="_blank" rel="noopener noreferrer">Enviar carrinho pelo WhatsApp <ArrowUpRight size={18}/></a></div>
+        </>}
+      </section><p className="cart-status" role="status" aria-live="polite">{cartNotice}{cartCount>0&&<> <a href="#carrinho">Ver carrinho ({cartCount})</a></>}</p></div></section>
       <section className="section automation scene" id="automacao"><Film index={3}/><div className="wrap"><Reveal className="split-title"><div><p className="eyebrow">Automação comercial</p><h2>Sistemas para<br/>vender e gerir.</h2></div><p>Da implantação ao treinamento, ajudamos sua equipe a usar o sistema que faz sentido para sua operação.</p></Reveal><div className="feature-grid">
       {[
         ['Vendas e frente de caixa','Organize o atendimento no balcão, os pedidos e o registro das vendas, com movimentação de estoque e caixa.',ScanLine],

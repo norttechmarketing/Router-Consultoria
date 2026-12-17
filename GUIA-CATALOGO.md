@@ -1,6 +1,6 @@
 # Como editar o catálogo da Router
 
-O catálogo atual é uma vitrine de categorias com consulta pelo WhatsApp. Não tem painel administrativo, preços ou controle de estoque.
+O catálogo permite adicionar itens ao carrinho, ajustar quantidades, remover itens e enviar a lista com observações pelo WhatsApp. O carrinho fica salvo no navegador. Não cobra pagamentos nem reserva estoque. A Router confirma modelos, valores e disponibilidade na conversa.
 
 1. Abra catalogo.json no GitHub e clique no lápis (Edit this file).
 2. Edite nome, categoria e descricao. Para adicionar um cartão, duplique uma linha e separe os itens com vírgula. Não coloque vírgula depois do último item.
@@ -15,4 +15,4 @@ Exemplo de um item:
 
 Para remover um cartão, exclua seu objeto e ajuste a vírgula entre os itens. Use o histórico do GitHub para recuperar versões anteriores.
 
-Para cadastrar produtos individuais com fotos, preço e estoque por um painel, será necessário implementar essa funcionalidade.
+Cada objeto em catalogo.json é um item do catálogo: pode representar uma linha de produtos ou um produto específico com nome e especificações reais. Não invente preços ou disponibilidade. O nome deve ser único e estável: ele identifica o item no carrinho salvo. Não há painel administrativo, fotos de produtos, preços ou controle de estoque nesta versão.
