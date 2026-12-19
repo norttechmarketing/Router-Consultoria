@@ -17,6 +17,24 @@ const icons = { computer:Laptop, keyboard:Keyboard, scan:ScanLine, wifi:Wifi, pr
 const tel = 'tel:+55' + contato.telefone;
 const mapUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(contato.endereco ? contato.endereco + ', ' + contato.cidade + ', CEP ' + contato.cep + ', Brasil' : 'Router Consultoria e Informática, ' + contato.cidade);
 const wa = (message: string) => 'https://wa.me/' + contato.whatsapp + '?text=' + encodeURIComponent(message);
+type Item = { nome: string; categoria: string; icone: string; descricao: string; foto?: string };
+// Catálogo editável pelo painel /admin (Supabase). O catalogo.json é o conteúdo de reserva (pré-renderização e falha de rede).
+const SB_URL = 'https://gyscanzrworqlaxdgskv.supabase.co';
+const SB_KEY = 'sb_publishable_-u2kmG5ED5nXriNI-DQbLw_zqxssR6w';
+async function loadCatalog(): Promise<{ items: Item[]; cats: string[] } | null> {
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const h = { apikey: SB_KEY };
+    const [p, c] = await Promise.all([
+      fetch(`${SB_URL}/rest/v1/rt_products?select=name,icon,description,image_url,rt_categories(name)&active=eq.true&order=sort.asc,created_at.asc`, { headers: h, signal: ctrl.signal }),
+      fetch(`${SB_URL}/rest/v1/rt_categories?select=name&order=sort.asc,name.asc`, { headers: h, signal: ctrl.signal }),
+    ]);
+    if (!p.ok || !c.ok) return null;
+    const rows = await p.json(); const cats = (await c.json()).map((x: { name: string }) => x.name);
+    const items: Item[] = rows.map((r: any) => ({ nome: r.name, categoria: r.rt_categories?.name || 'Outros', icone: r.icon || 'computer', descricao: r.description || '', foto: r.image_url || undefined }));
+    return { items, cats };
+  } catch { return null; } finally { clearTimeout(t); }
+}
 const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 function Brand() {
@@ -110,17 +128,20 @@ export function App(){
   const [cartReady,setCartReady]=useState(false);
   const [cartNote,setCartNote]=useState('');
   const [cartNotice,setCartNotice]=useState('');
+  const [catalog,setCatalog]=useState<Item[]>(catalogo as Item[]);
+  const [catOrder,setCatOrder]=useState<string[]>([]);
+  useEffect(()=>{loadCatalog().then(r=>{if(r&&r.items.length){setCatalog(r.items);setCatOrder(r.cats);}});},[]);
   useEffect(()=>{
     try {
       const saved=JSON.parse(localStorage.getItem('router-cart-v1')||'{}');
       if(saved && typeof saved==='object' && !Array.isArray(saved)) {
-        setCart(Object.fromEntries(catalogo.filter(item=>Number.isInteger(saved[item.nome])&&saved[item.nome]>0).map(item=>[item.nome,Math.min(999,saved[item.nome])])));
+        setCart(Object.fromEntries(Object.entries(saved).filter(([k,v])=>typeof k==='string'&&Number.isInteger(v)&&(v as number)>0).map(([k,v])=>[k,Math.min(999,v as number)])));
       }
     } catch { /* O catálogo continua disponível se o armazenamento estiver bloqueado. */ }
     setCartReady(true);
   },[]);
   useEffect(()=>{if(cartReady)try{localStorage.setItem('router-cart-v1',JSON.stringify(cart));}catch{}},[cart,cartReady]);
-  const cartItems=catalogo.filter(item=>cart[item.nome]>0);
+  const cartItems=catalog.filter(item=>cart[item.nome]>0);
   const cartCount=cartItems.reduce((total,item)=>total+cart[item.nome],0);
   function quantity(product:string,amount:number){
     setCart(current=>{const next={...current};if(amount<=0)delete next[product];else next[product]=Math.min(999,amount);return next;});
@@ -131,8 +152,9 @@ export function App(){
   }
   const cartMessage='Olá, estava no site da Router e adicionei esses produtos no carrinho:\n\n'+cartItems.map(item=>'- '+cart[item.nome]+' x '+item.nome).join('\n')+(cartNote.trim()?'\n\nObservações: '+cartNote.trim():'')+'\n\nGostaria de consultar modelos, valores e disponibilidade.';
   const menuButton=useRef<HTMLButtonElement>(null);
-  const categories=['Todas',...new Set(catalogo.map(item=>item.categoria))];
-  const items=catalogo.filter(item=>(category==='Todas'||item.categoria===category)&&normalize(item.nome+' '+item.descricao+' '+item.categoria).includes(normalize(query.trim())));
+  const usedCats=new Set(catalog.map(item=>item.categoria));
+  const categories=['Todas',...[...catOrder.filter(c=>usedCats.has(c)),...[...usedCats].filter(c=>!catOrder.includes(c))]];
+  const items=catalog.filter(item=>(category==='Todas'||item.categoria===category)&&normalize(item.nome+' '+item.descricao+' '+item.categoria).includes(normalize(query.trim())));
   function request(area:string, text=''){
     setSubject(area);setDetail(text);setPrepared('');setCopied(false);
   }
@@ -188,7 +210,7 @@ export function App(){
       </div></div></section>
       <section className="section catalog" id="vendas"><div className="wrap"><Reveal className="split-title"><div><p className="eyebrow">Vendas</p><h2>Equipe o seu negócio.</h2></div><p>Escolha os itens, adicione ao carrinho e envie sua lista pelo WhatsApp. A Router confirma modelos, valores e disponibilidade com você.</p></Reveal>
       <div className="catalog-tools"><div className="filters" role="group" aria-label="Categorias">{categories.map(item=><button key={item} aria-pressed={item===category} onClick={()=>setCategory(item)}>{item}</button>)}</div><label className="search"><Search size={17}/><input aria-label="Buscar no catálogo" placeholder="Buscar no catálogo" value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
-      <div className="product-grid">{items.map(item=>{const Icon=icons[item.icone as keyof typeof icons];return <article className="product" key={item.nome}><div className="product-art"><Icon size={60} strokeWidth={1.15}/></div><div className="product-copy"><p className="eyebrow">{item.categoria}</p><h3>{item.nome}</h3><p>{item.descricao}</p><button className="add-to-cart" onClick={()=>addProduct(item.nome)}><Plus size={16}/> Adicionar ao carrinho{cart[item.nome]>0&&<span>({cart[item.nome]})</span>}</button></div></article>;})}</div>
+      <div className="product-grid">{items.map(item=>{const Icon=icons[item.icone as keyof typeof icons]||Laptop;return <article className="product" key={item.nome}><div className="product-art">{item.foto?<img src={item.foto} alt={item.nome} loading="lazy" decoding="async" style={{width:'100%',height:'100%',objectFit:'contain'}}/>:<Icon size={60} strokeWidth={1.15}/>}</div><div className="product-copy"><p className="eyebrow">{item.categoria}</p><h3>{item.nome}</h3><p>{item.descricao}</p><button className="add-to-cart" onClick={()=>addProduct(item.nome)}><Plus size={16}/> Adicionar ao carrinho{cart[item.nome]>0&&<span>({cart[item.nome]})</span>}</button></div></article>;})}</div>
       {!items.length&&<div className="empty"><p>Nenhuma linha de produtos encontrada.</p><button onClick={()=>{setCategory('Todas');setQuery('');}}>Limpar filtros</button></div>}
       <section id="carrinho" className="quote-cart" aria-labelledby="cart-title">
         <div className="cart-heading"><div><p className="eyebrow">SUA LISTA DE INTERESSE</p><h3 id="cart-title"><ShoppingCart size={24}/> Seu carrinho <span>({cartCount})</span></h3></div>{cartCount>0&&<button className="clear-cart" onClick={()=>{setCart({});setCartNotice('Carrinho esvaziado.');}}>Esvaziar carrinho</button>}</div>
