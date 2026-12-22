@@ -6,7 +6,7 @@ import { createClient, type Session } from '@supabase/supabase-js';
 const sb = createClient('https://gyscanzrworqlaxdgskv.supabase.co', 'sb_publishable_-u2kmG5ED5nXriNI-DQbLw_zqxssR6w');
 const ICONS: [string, string][] = [['computer', 'Computador / notebook'], ['keyboard', 'Teclado / periféricos'], ['scan', 'Leitor / PDV'], ['wifi', 'Rede / Wi-Fi'], ['printer', 'Impressora'], ['chip', 'Componente / chip']];
 
-type Cat = { id: string; name: string; sort: number };
+type Cat = { id: string; name: string; sort: number; parent_id?: string | null };
 type Prod = { id?: string; name: string; category_id: string | null; icon: string; description: string; image_url: string | null; active: boolean; sort: number };
 
 const css = `
@@ -46,7 +46,7 @@ function App() {
   const [email, setEmail] = useState(''); const [pass, setPass] = useState('');
   const [cats, setCats] = useState<Cat[]>([]); const [prods, setProds] = useState<Prod[]>([]);
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
-  const [q, setQ] = useState(''); const [newCat, setNewCat] = useState('');
+  const [q, setQ] = useState(''); const [newCat, setNewCat] = useState(''); const [newParent, setNewParent] = useState('');
   const [edit, setEdit] = useState<Prod | null>(null);
 
   useEffect(() => {
@@ -62,7 +62,7 @@ function App() {
   const flash = (ok: boolean, t: string) => { setMsg({ ok, t }); if (ok) setTimeout(() => setMsg(null), 3500); };
   async function load() {
     const [c, p] = await Promise.all([
-      sb.from('rt_categories').select('id,name,sort').order('sort').order('name'),
+      sb.from('rt_categories').select('id,name,sort,parent_id').order('sort').order('name'),
       sb.from('rt_products').select('id,name,category_id,icon,description,image_url,active,sort').order('sort').order('created_at'),
     ]);
     if (c.error || p.error) return flash(false, 'Erro ao carregar: ' + (c.error || p.error)!.message);
@@ -78,9 +78,9 @@ function App() {
   // ---------- categorias ----------
   async function addCat() {
     const name = newCat.trim(); if (name.length < 2) return flash(false, 'Digite o nome da categoria.');
-    setBusy(true); const { error } = await sb.from('rt_categories').insert({ name, sort: cats.length + 1 }); setBusy(false);
+    setBusy(true); const { error } = await sb.from('rt_categories').insert({ name, sort: cats.length + 1, parent_id: newParent || null }); setBusy(false);
     if (error) return flash(false, /duplicate|unique/.test(error.message) ? 'Essa categoria já existe.' : error.message);
-    setNewCat(''); flash(true, 'Categoria criada.'); load();
+    setNewCat(''); flash(true, newParent ? 'Subcategoria criada.' : 'Categoria criada.'); load();
   }
   async function renameCat(c: Cat) {
     const name = prompt('Novo nome da categoria', c.name)?.trim(); if (!name || name === c.name) return;
@@ -88,10 +88,13 @@ function App() {
     if (error) return flash(false, error.message); flash(true, 'Categoria renomeada.'); load();
   }
   async function moveCat(i: number, d: number) {
-    const a = [...cats]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]];
-    setCats(a); await Promise.all(a.map((c, k) => sb.from('rt_categories').update({ sort: k + 1 }).eq('id', c.id)));
+    // ordena entre irmãos (categorias principais entre si; subcategorias dentro da mesma categoria)
+    const alvo = ordered[i]; const irmaos = ordered.filter(c => (c.parent_id || null) === (alvo.parent_id || null))
+    const k = irmaos.indexOf(alvo), j = k + d; if (j < 0 || j >= irmaos.length) return; [irmaos[k], irmaos[j]] = [irmaos[j], irmaos[k]]
+    await Promise.all(irmaos.map((c, n) => sb.from('rt_categories').update({ sort: n + 1 }).eq('id', c.id))); load()
   }
   async function delCat(c: Cat) {
+    if (cats.some(x => x.parent_id === c.id)) return flash(false, `"${c.name}" tem subcategorias. Exclua ou mova as subcategorias primeiro.`);
     const n = prods.filter(p => p.category_id === c.id).length;
     if (!confirm(n ? `Excluir "${c.name}"? Os ${n} produto(s) dela ficam sem categoria ("Outros").` : `Excluir a categoria "${c.name}"?`)) return;
     const { error } = await sb.from('rt_categories').delete().eq('id', c.id);
@@ -135,7 +138,11 @@ function App() {
   }
 
   const catName = (id: string | null) => cats.find(c => c.id === id)?.name || 'Outros';
-  const list = useMemo(() => { const t = q.trim().toLowerCase(); return t ? prods.filter(p => (p.name + ' ' + p.description + ' ' + catName(p.category_id)).toLowerCase().includes(t)) : prods; }, [prods, q, cats]);
+  // categorias principais seguidas das suas subcategorias
+  const tops = cats.filter(c => !c.parent_id), subsOf = (id: string) => cats.filter(c => c.parent_id === id)
+  const ordered = [...tops.flatMap(t => [t, ...subsOf(t.id)]), ...cats.filter(c => c.parent_id && !cats.some(t => t.id === c.parent_id))]
+  const catLabel = (id: string | null) => { const c = cats.find(x => x.id === id); if (!c) return 'Outros'; const p = cats.find(x => x.id === c.parent_id); return p ? `${p.name} › ${c.name}` : c.name }
+  const list = useMemo(() => { const t = q.trim().toLowerCase(); return t ? prods.filter(p => (p.name + ' ' + p.description + ' ' + catLabel(p.category_id)).toLowerCase().includes(t)) : prods; }, [prods, q, cats]);
 
   if (!session) return <div className="login"><style>{css}</style>
     <h1 style={{ fontSize: 24 }}>Painel <span>Router</span></h1><p style={{ color: '#9fb3d1' }}>Catálogo de Vendas</p>
@@ -165,7 +172,7 @@ function App() {
           <div>
             <div className="grid">
               <div><label>Nome</label><input value={edit.name} maxLength={120} onChange={e => setEdit({ ...edit, name: e.target.value })} /></div>
-              <div><label>Categoria</label><select value={edit.category_id || ''} onChange={e => setEdit({ ...edit, category_id: e.target.value || null })}><option value="">Outros (sem categoria)</option>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+              <div><label>Categoria</label><select value={edit.category_id || ''} onChange={e => setEdit({ ...edit, category_id: e.target.value || null })}><option value="">Outros (sem categoria)</option>{tops.map(t => subsOf(t.id).length ? <optgroup key={t.id} label={t.name}><option value={t.id}>{t.name} (geral)</option>{subsOf(t.id).map(c => <option key={c.id} value={c.id}>{t.name} › {c.name}</option>)}</optgroup> : <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
               <div><label>Ícone (quando não há foto)</label><select value={edit.icon} onChange={e => setEdit({ ...edit, icon: e.target.value })}>{ICONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
               <div><label>Visível no site</label><select value={edit.active ? '1' : '0'} onChange={e => setEdit({ ...edit, active: e.target.value === '1' })}><option value="1">Sim</option><option value="0">Não (oculto)</option></select></div>
             </div>
@@ -176,17 +183,21 @@ function App() {
 
       <h2>Categorias</h2>
       <div className="card">
-        <div className="row"><input placeholder="Nova categoria (ex.: Celulares)" value={newCat} maxLength={60} onChange={e => setNewCat(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addCat(); }} style={{ flex: 1, minWidth: 200 }} /><button className="b" disabled={busy} onClick={addCat}>Adicionar</button></div>
-        {cats.map((c, i) => <div key={c.id} className="row" style={{ justifyContent: 'space-between', borderTop: '1px solid #1c2840', marginTop: 10, paddingTop: 10 }}>
-          <strong>{c.name} <span className="pill">{prods.filter(p => p.category_id === c.id).length} produto(s)</span></strong>
-          <div className="row"><button className="g" onClick={() => moveCat(i, -1)} disabled={i === 0}>↑</button><button className="g" onClick={() => moveCat(i, 1)} disabled={i === cats.length - 1}>↓</button><button className="g" onClick={() => renameCat(c)}>Renomear</button><button className="d" onClick={() => delCat(c)}>Excluir</button></div></div>)}
+        <div className="row"><input placeholder={newParent ? 'Nova subcategoria (ex.: Roteadores)' : 'Nova categoria (ex.: Celulares)'} value={newCat} maxLength={60} onChange={e => setNewCat(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addCat(); }} style={{ flex: 1, minWidth: 200 }} />
+          <select value={newParent} onChange={e => setNewParent(e.target.value)} style={{ width: 'auto', minWidth: 210 }}><option value="">Categoria principal</option>{tops.map(t => <option key={t.id} value={t.id}>Subcategoria de {t.name}</option>)}</select>
+          <button className="b" disabled={busy} onClick={addCat}>Adicionar</button></div>
+        {ordered.map((c, i) => { const sub = !!c.parent_id; const irmaos = ordered.filter(x => (x.parent_id || null) === (c.parent_id || null)); const k = irmaos.indexOf(c)
+          const n = prods.filter(p => p.category_id === c.id).length + (sub ? 0 : subsOf(c.id).reduce((a, s2) => a + prods.filter(p => p.category_id === s2.id).length, 0))
+          return <div key={c.id} className="row" style={{ justifyContent: 'space-between', borderTop: '1px solid #1c2840', marginTop: 10, paddingTop: 10, paddingLeft: sub ? 28 : 0 }}>
+          <strong style={{ fontWeight: sub ? 600 : 800, color: sub ? '#c6d3e8' : undefined }}>{sub ? '↳ ' : ''}{c.name} <span className="pill">{n} produto(s)</span></strong>
+          <div className="row"><button className="g" onClick={() => moveCat(i, -1)} disabled={k === 0}>↑</button><button className="g" onClick={() => moveCat(i, 1)} disabled={k === irmaos.length - 1}>↓</button><button className="g" onClick={() => renameCat(c)}>Renomear</button><button className="d" onClick={() => delCat(c)}>Excluir</button></div></div> })}
       </div>
 
       <h2>Produtos ({prods.length})</h2>
       <input placeholder="Buscar produto" value={q} onChange={e => setQ(e.target.value)} style={{ marginBottom: 10 }} />
       {list.map(p => { const i = prods.indexOf(p); return <div key={p.id} className="card prod">
         {p.image_url ? <img className="thumb" src={p.image_url} alt="" loading="lazy" /> : <div className="thumb">{ICONS.find(x => x[0] === p.icon)?.[1] || 'Ícone'}</div>}
-        <div><div className="row" style={{ justifyContent: 'space-between' }}><strong style={{ fontSize: 16 }}>{p.name}</strong><span className={'pill' + (p.active ? '' : ' off')}>{p.active ? catName(p.category_id) : 'Oculto'}</span></div>
+        <div><div className="row" style={{ justifyContent: 'space-between' }}><strong style={{ fontSize: 16 }}>{p.name}</strong><span className={'pill' + (p.active ? '' : ' off')}>{p.active ? catLabel(p.category_id) : 'Oculto'}</span></div>
           <p style={{ color: '#9fb3d1', margin: '4px 0 10px' }}>{p.description || '—'}</p>
           <div className="row"><button className="b" onClick={() => setEdit({ ...p })}>Editar</button><button className="g" onClick={() => toggle(p)}>{p.active ? 'Ocultar' : 'Mostrar'}</button>
             {!q && <><button className="g" onClick={() => moveProd(i, -1)} disabled={i === 0}>↑</button><button className="g" onClick={() => moveProd(i, 1)} disabled={i === prods.length - 1}>↓</button></>}
