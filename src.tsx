@@ -17,7 +17,7 @@ const icons = { computer:Laptop, keyboard:Keyboard, scan:ScanLine, wifi:Wifi, pr
 const tel = 'tel:+55' + contato.telefone;
 const mapUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(contato.endereco ? contato.endereco + ', ' + contato.cidade + ', CEP ' + contato.cep + ', Brasil' : 'Router Consultoria e Informática, ' + contato.cidade);
 const wa = (message: string) => 'https://wa.me/' + contato.whatsapp + '?text=' + encodeURIComponent(message);
-type Item = { nome: string; categoria: string; sub?: string; icone: string; descricao: string; foto?: string };
+type Item = { nome: string; categoria: string; sub?: string; icone: string; descricao: string; foto?: string; linha?: boolean };
 // Catálogo editável pelo painel /admin (Supabase). O catalogo.json é o conteúdo de reserva (pré-renderização e falha de rede).
 const SB_URL = 'https://gyscanzrworqlaxdgskv.supabase.co';
 const SB_KEY = 'sb_publishable_-u2kmG5ED5nXriNI-DQbLw_zqxssR6w';
@@ -29,13 +29,14 @@ async function loadCatalog(): Promise<{ items: Item[]; cats: string[]; subs: Rec
     // categorias com subcategoria (parent_id); se a coluna ainda não existir, usa a lista simples
     let c = await get('rt_categories?select=id,name,parent_id&order=sort.asc,name.asc')
     if (!c.ok) c = await get('rt_categories?select=id,name&order=sort.asc,name.asc')
-    const p = await get('rt_products?select=name,icon,description,image_url,category_id&active=eq.true&order=sort.asc,created_at.asc')
+    let p = await get('rt_products?select=name,icon,description,image_url,category_id,kind&active=eq.true&order=sort.asc,created_at.asc')
+    if (!p.ok) p = await get('rt_products?select=name,icon,description,image_url,category_id&active=eq.true&order=sort.asc,created_at.asc')
     if (!p.ok || !c.ok) return null;
     const rows = await p.json(); const all: { id: string; name: string; parent_id?: string | null }[] = await c.json()
     const byId = new Map(all.map(x => [x.id, x]))
     const cats = all.filter(x => !x.parent_id).map(x => x.name)
     const items: Item[] = rows.map((r: any) => { const k = byId.get(r.category_id); const pai = k?.parent_id ? byId.get(k.parent_id) : null
-      return { nome: r.name, categoria: pai ? pai.name : k?.name || 'Outros', sub: pai ? k!.name : undefined, icone: r.icon || 'computer', descricao: r.description || '', foto: r.image_url || undefined } });
+      return { nome: r.name, categoria: pai ? pai.name : k?.name || 'Outros', sub: pai ? k!.name : undefined, icone: r.icon || 'computer', descricao: r.description || '', foto: r.image_url || undefined, linha: r.kind === 'linha' } });
     (items as any).subs = Object.fromEntries(all.filter(x => !x.parent_id).map(t => [t.name, all.filter(x => x.parent_id === t.id).map(x => x.name)]))
     return { items, cats, subs: (items as any).subs };
   } catch { return null; } finally { clearTimeout(t); }
@@ -163,7 +164,16 @@ export function App(){
   const categories=['Todas',...[...catOrder.filter(c=>usedCats.has(c)),...[...usedCats].filter(c=>!catOrder.includes(c))]];
   const usedSubs=new Set(catalog.filter(i=>i.categoria===category&&i.sub).map(i=>i.sub as string));
   const subs=category==='Todas'?[]:[...(subOrder[category]||[]).filter(x=>usedSubs.has(x)),...[...usedSubs].filter(x=>!(subOrder[category]||[]).includes(x))];
-  const items=catalog.filter(item=>(category==='Todas'||item.categoria===category)&&(sub==='Todas'||item.sub===sub)&&normalize(item.nome+' '+item.descricao+' '+item.categoria+' '+(item.sub||'')).includes(normalize(query.trim())));
+  const q=normalize(query.trim());
+  const match=(item:Item)=>(category==='Todas'||item.categoria===category)&&(sub==='Todas'||item.sub===sub)&&normalize(item.nome+' '+item.descricao+' '+item.categoria+' '+(item.sub||'')).includes(q);
+  const produtosDa=(cat:string)=>catalog.filter(i=>!i.linha&&i.categoria===cat);
+  const catsComLinha=new Set(catalog.filter(i=>i.linha).map(i=>i.categoria));
+  // Vitrine: em "Todas" sem busca mostra as linhas (que abrem os produtos) e os produtos de categorias sem linha.
+  // Com categoria escolhida ou busca, mostra os produtos; a linha só aparece se a categoria ainda não tem produtos.
+  const items=(category==='Todas'&&!q)
+    ? catalog.filter(i=>i.linha||!catsComLinha.has(i.categoria))
+    : catalog.filter(i=>match(i)&&(!i.linha||produtosDa(i.categoria).filter(match).length===0||(!!q&&normalize(i.nome).includes(q))));
+  function abrirLinha(item:Item){setCategory(item.categoria);setSub('Todas');setQuery('');requestAnimationFrame(()=>document.getElementById('vendas')?.scrollIntoView({behavior:'smooth',block:'start'}));}
   function request(area:string, text=''){
     setSubject(area);setDetail(text);setPrepared('');setCopied(false);
   }
@@ -219,8 +229,8 @@ export function App(){
       </div></div></section>
       <section className="section catalog" id="vendas"><div className="wrap"><Reveal className="split-title"><div><p className="eyebrow">Vendas</p><h2>Equipe o seu negócio.</h2></div><p>Escolha os itens, adicione ao carrinho e envie sua lista pelo WhatsApp. A Router confirma modelos, valores e disponibilidade com você.</p></Reveal>
       <div className="catalog-tools"><div className="filters" role="group" aria-label="Categorias">{categories.map(item=><button key={item} aria-pressed={item===category} onClick={()=>{setCategory(item);setSub('Todas');}}>{item}</button>)}</div>{subs.length>0&&<div className="filters subfilters" role="group" aria-label={'Subcategorias de '+category}>{['Todas',...subs].map(x=><button key={x} aria-pressed={x===sub} onClick={()=>setSub(x)}>{x==='Todas'?'Todos em '+category:x}</button>)}</div>}<label className="search"><Search size={17}/><input aria-label="Buscar no catálogo" placeholder="Buscar no catálogo" value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
-      <div className="product-grid">{items.map(item=>{const Icon=icons[item.icone as keyof typeof icons]||Laptop;return <article className="product" key={item.nome}><div className="product-art">{item.foto?<img src={item.foto} alt={item.nome} loading="lazy" decoding="async" style={{width:'100%',height:'100%',objectFit:'contain'}}/>:<Icon size={60} strokeWidth={1.15}/>}</div><div className="product-copy"><p className="eyebrow">{item.categoria}{item.sub?' · '+item.sub:''}</p><h3>{item.nome}</h3><p>{item.descricao}</p><button className="add-to-cart" onClick={()=>addProduct(item.nome)}><Plus size={16}/> Adicionar ao carrinho{cart[item.nome]>0&&<span>({cart[item.nome]})</span>}</button></div></article>;})}</div>
-      {!items.length&&<div className="empty"><p>Nenhuma linha de produtos encontrada.</p><button onClick={()=>{setCategory('Todas');setSub('Todas');setQuery('');}}>Limpar filtros</button></div>}
+      <div className="product-grid">{items.map(item=>{const Icon=icons[item.icone as keyof typeof icons]||Laptop;return <article className="product" key={item.nome}><div className="product-art">{item.foto?<img src={item.foto} alt={item.nome} loading="lazy" decoding="async" style={{width:'100%',height:'100%',objectFit:'contain'}}/>:<Icon size={60} strokeWidth={1.15}/>}</div><div className="product-copy"><p className="eyebrow">{item.categoria}{item.sub?' · '+item.sub:''}</p><h3>{item.nome}</h3><p>{item.descricao}</p>{item.linha&&produtosDa(item.categoria).length>0?<button className="add-to-cart" onClick={()=>abrirLinha(item)}>Ver produtos ({produtosDa(item.categoria).length}) <ArrowRight size={16}/></button>:<button className="add-to-cart" onClick={()=>addProduct(item.nome)}><Plus size={16}/> Adicionar ao carrinho{cart[item.nome]>0&&<span>({cart[item.nome]})</span>}</button>}</div></article>;})}</div>
+      {!items.length&&<div className="empty"><p>Nenhum produto encontrado.</p><button onClick={()=>{setCategory('Todas');setSub('Todas');setQuery('');}}>Limpar filtros</button></div>}
       <section id="carrinho" className="quote-cart" aria-labelledby="cart-title">
         <div className="cart-heading"><div><p className="eyebrow">SUA LISTA DE INTERESSE</p><h3 id="cart-title"><ShoppingCart size={24}/> Seu carrinho <span>({cartCount})</span></h3></div>{cartCount>0&&<button className="clear-cart" onClick={()=>{setCart({});setCartNotice('Carrinho esvaziado.');}}>Esvaziar carrinho</button>}</div>
         {cartItems.length===0?<p className="cart-empty">Seu carrinho está vazio. Adicione os itens do catálogo para solicitar um orçamento.</p>:<>

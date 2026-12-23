@@ -7,7 +7,7 @@ const sb = createClient('https://gyscanzrworqlaxdgskv.supabase.co', 'sb_publisha
 const ICONS: [string, string][] = [['computer', 'Computador / notebook'], ['keyboard', 'Teclado / periféricos'], ['scan', 'Leitor / PDV'], ['wifi', 'Rede / Wi-Fi'], ['printer', 'Impressora'], ['chip', 'Componente / chip']];
 
 type Cat = { id: string; name: string; sort: number; parent_id?: string | null };
-type Prod = { id?: string; name: string; category_id: string | null; icon: string; description: string; image_url: string | null; active: boolean; sort: number };
+type Prod = { id?: string; name: string; category_id: string | null; icon: string; description: string; image_url: string | null; active: boolean; sort: number; kind?: string };
 
 const css = `
 *{box-sizing:border-box}body{margin:0;background:#050911;color:#e8edf6;font:15px/1.5 Inter,system-ui,sans-serif}
@@ -63,7 +63,7 @@ function App() {
   async function load() {
     const [c, p] = await Promise.all([
       sb.from('rt_categories').select('id,name,sort,parent_id').order('sort').order('name'),
-      sb.from('rt_products').select('id,name,category_id,icon,description,image_url,active,sort').order('sort').order('created_at'),
+      sb.from('rt_products').select('id,name,category_id,icon,description,image_url,active,sort,kind').order('sort').order('created_at'),
     ]);
     if (c.error || p.error) return flash(false, 'Erro ao carregar: ' + (c.error || p.error)!.message);
     setCats(c.data as Cat[]); setProds(p.data as Prod[]);
@@ -106,7 +106,7 @@ function App() {
     if (!edit) return; const p = edit;
     if (p.name.trim().length < 2) return flash(false, 'Digite o nome do produto.');
     setBusy(true);
-    const row = { name: p.name.trim(), category_id: p.category_id || null, icon: p.icon, description: p.description.trim(), image_url: p.image_url, active: p.active, sort: p.sort, updated_at: new Date().toISOString() };
+    const row = { name: p.name.trim(), category_id: p.category_id || null, icon: p.icon, description: p.description.trim(), image_url: p.image_url, active: p.active, kind: p.kind || 'produto', sort: p.sort, updated_at: new Date().toISOString() };
     const { error } = p.id ? await sb.from('rt_products').update(row).eq('id', p.id) : await sb.from('rt_products').insert({ ...row, sort: prods.length + 1 });
     setBusy(false);
     if (error) return flash(false, /duplicate|unique/.test(error.message) ? 'Já existe um produto com esse nome.' : error.message);
@@ -137,6 +137,8 @@ function App() {
     setProds(a); await Promise.all(a.map((p, k) => sb.from('rt_products').update({ sort: k + 1 }).eq('id', p.id!)));
   }
 
+  // abre o editor e rola até ele (antes ele abria no topo da página, fora da vista)
+  function abrir(p: Prod) { setEdit(p); setTimeout(() => document.getElementById('editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); }
   const catName = (id: string | null) => cats.find(c => c.id === id)?.name || 'Outros';
   // categorias principais seguidas das suas subcategorias
   const tops = cats.filter(c => !c.parent_id), subsOf = (id: string) => cats.filter(c => c.parent_id === id)
@@ -158,12 +160,12 @@ function App() {
   return <><style>{css}</style>
     <div className="top"><div className="w"><h1>Painel <span>Router</span> · Vendas</h1>
       <a className="g" href="/#vendas" target="_blank" rel="noopener" style={{ textDecoration: 'none' }}>Ver no site</a>
-      <button className="b" onClick={() => setEdit({ name: '', category_id: cats[0]?.id || null, icon: 'computer', description: '', image_url: null, active: true, sort: 0 })}>+ Novo produto</button>
+      <button className="b" onClick={() => abrir({ name: '', category_id: cats[0]?.id || null, icon: 'computer', description: '', image_url: null, active: true, sort: 0, kind: 'produto' })}>+ Novo produto</button>
       <button className="g" onClick={() => sb.auth.signOut()}>Sair</button></div></div>
     <div className="w">
       {msg && <div className={'msg ' + (msg.ok ? 'ok' : 'err')}>{msg.t}</div>}
 
-      {edit && <div className="card" style={{ borderColor: '#2f6bff' }}>
+      {edit && <div id="editor" className="card" style={{ borderColor: '#2f6bff', scrollMarginTop: 80 }}>
         <h2 style={{ marginTop: 0 }}>{edit.id ? 'Editar produto' : 'Novo produto'}</h2>
         <div className="prod">
           <div>{edit.image_url ? <img className="thumb" src={edit.image_url} alt="" /> : <div className="thumb">Sem foto<br />(usa o ícone)</div>}
@@ -174,6 +176,7 @@ function App() {
               <div><label>Nome</label><input value={edit.name} maxLength={120} onChange={e => setEdit({ ...edit, name: e.target.value })} /></div>
               <div><label>Categoria</label><select value={edit.category_id || ''} onChange={e => setEdit({ ...edit, category_id: e.target.value || null })}><option value="">Outros (sem categoria)</option>{tops.map(t => subsOf(t.id).length ? <optgroup key={t.id} label={t.name}><option value={t.id}>{t.name} (geral)</option>{subsOf(t.id).map(c => <option key={c.id} value={c.id}>{t.name} › {c.name}</option>)}</optgroup> : <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
               <div><label>Ícone (quando não há foto)</label><select value={edit.icon} onChange={e => setEdit({ ...edit, icon: e.target.value })}>{ICONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+              <div><label>Tipo</label><select value={edit.kind || 'produto'} onChange={e => setEdit({ ...edit, kind: e.target.value })}><option value="produto">Produto (vai para o carrinho)</option><option value="linha">Linha / vitrine da categoria (abre os produtos)</option></select></div>
               <div><label>Visível no site</label><select value={edit.active ? '1' : '0'} onChange={e => setEdit({ ...edit, active: e.target.value === '1' })}><option value="1">Sim</option><option value="0">Não (oculto)</option></select></div>
             </div>
             <label>Descrição</label><textarea maxLength={600} value={edit.description} onChange={e => setEdit({ ...edit, description: e.target.value })} />
@@ -197,9 +200,9 @@ function App() {
       <input placeholder="Buscar produto" value={q} onChange={e => setQ(e.target.value)} style={{ marginBottom: 10 }} />
       {list.map(p => { const i = prods.indexOf(p); return <div key={p.id} className="card prod">
         {p.image_url ? <img className="thumb" src={p.image_url} alt="" loading="lazy" /> : <div className="thumb">{ICONS.find(x => x[0] === p.icon)?.[1] || 'Ícone'}</div>}
-        <div><div className="row" style={{ justifyContent: 'space-between' }}><strong style={{ fontSize: 16 }}>{p.name}</strong><span className={'pill' + (p.active ? '' : ' off')}>{p.active ? catLabel(p.category_id) : 'Oculto'}</span></div>
+        <div><div className="row" style={{ justifyContent: 'space-between' }}><strong style={{ fontSize: 16 }}>{p.name}</strong><span className="row">{p.kind === 'linha' && <span className="pill">Linha</span>}<span className={'pill' + (p.active ? '' : ' off')}>{p.active ? catLabel(p.category_id) : 'Oculto'}</span></span></div>
           <p style={{ color: '#9fb3d1', margin: '4px 0 10px' }}>{p.description || '—'}</p>
-          <div className="row"><button className="b" onClick={() => setEdit({ ...p })}>Editar</button><button className="g" onClick={() => toggle(p)}>{p.active ? 'Ocultar' : 'Mostrar'}</button>
+          <div className="row"><button className="b" onClick={() => abrir({ ...p })}>Editar</button><button className="g" onClick={() => toggle(p)}>{p.active ? 'Ocultar' : 'Mostrar'}</button>
             {!q && <><button className="g" onClick={() => moveProd(i, -1)} disabled={i === 0}>↑</button><button className="g" onClick={() => moveProd(i, 1)} disabled={i === prods.length - 1}>↓</button></>}
             <button className="d" onClick={() => delProd(p)}>Excluir</button></div></div></div>; })}
       {!list.length && <p style={{ color: '#9fb3d1' }}>Nenhum produto encontrado.</p>}
